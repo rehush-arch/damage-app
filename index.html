@@ -78,6 +78,7 @@
 </head>
 <body>
 <h1>אומדן נזקים - טופס לקוח ונכס</h1>
+<div id="caseBar" style="display:none;background:#e8f5e9;border:1px solid #2e7d32;color:#1b5e20;border-radius:8px;padding:8px 12px;margin:8px 0;font-weight:600"></div>
 
 <section>
   <div class="top">
@@ -859,6 +860,15 @@ function tgScore(c,name){
   const wa=a.split(' '),wb=b.split(' ');return wb.filter(w=>w.length>1&&wa.includes(w)).length>=Math.min(2,wb.length)?1:0;
 }
 let TG={cases:[],file:null,s:null};
+// נפתח מהחלונית של תיק: ?case=מספר&n=שם&a=כתובת. "שמירה בתגמולי" מעלה ישר לתיק הזה, בלי בחירת תיק.
+let CASE=null;
+(()=>{try{
+  const q=new URLSearchParams(location.search);
+  if(q.get('case')){CASE={id:q.get('case'),name:q.get('n')||'',addr:q.get('a')||''};sessionStorage.setItem('tgCase',JSON.stringify(CASE));history.replaceState(null,'',location.pathname+location.hash)}
+  else{const v=sessionStorage.getItem('tgCase');if(v)CASE=JSON.parse(v)}
+  if(CASE&&!/^\d+$/.test(String(CASE.id)))CASE=null;
+  if(CASE){const b=document.getElementById('caseBar');b.textContent='תיק #'+CASE.id+(CASE.name?' - '+CASE.name:'')+' · "שמירה בתגמולי" שומרת את הקובץ ישר בתיק הזה';b.style.display='block'}
+}catch(e){CASE=null}})();
 function tgRender(){
   const q=tgNorm($('#tgQ').value),name=TG.s?TG.s.cn:'';
   const list=TG.cases.map(c=>Object.assign({sc:tgScore(c,name)},c))
@@ -878,6 +888,13 @@ $('#tg').onclick=async()=>{
     msg('מכין את הקובץ וטוען תיקים…');
     const {s,file}=await makeFile();
     DB.clients[s.cn.trim()]=Object.assign(s,{savedAt:Date.now()});DB.cur=s.cn.trim();persist();renderClients();
+    if(CASE){
+      const name='אומדן - '+(safeName(CASE.name)||safeName(s.cn))+' - תיק '+CASE.id+'.xlsx';
+      msg('שומר בתיק #'+CASE.id+'…');
+      const r=await tgCall({a:'upload',id:CASE.id,name,mime:file.type||'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',b64:await fileB64(file),src:'אומדן נזקים'});
+      msg('נשמר ✓ בתיק #'+CASE.id+' '+(r.client||CASE.name)+' - '+r.name+'. יגיע לתיקיית הלקוח במחשב בסנכרון הבא של האקסל.','ok');
+      return;
+    }
     const j=await tgCall({a:'cases'});
     TG={cases:j.cases||[],file,s};
     $('#tgQ').value='';tgRender();$('#tgWrap').classList.add('on');msg('בחר את התיק');
@@ -898,7 +915,8 @@ tgShow();
 
 (async()=>{
   await loadTemplateInfo();
-  fill(DB.draft||(DB.cur&&DB.clients[DB.cur])||null);
+  if(CASE&&CASE.name){const k=CASE.name.trim();if(DB.clients[k]){DB.cur=k;fill(DB.clients[k])}else{DB.cur='';fill({cn:k,ca:CASE.addr||''})}}
+  else fill(DB.draft||(DB.cur&&DB.clients[DB.cur])||null);
   renderClients();
   showDir(await dirHandle(false).then(h=>h||idb.get('dir')).catch(()=>null));
 })();
