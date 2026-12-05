@@ -46,6 +46,16 @@
   .tot{font-weight:600;margin-top:8px}
   .msg{font-size:14px;margin-top:6px;min-height:18px}
   .msg.ok{color:var(--ok)} .msg.err{color:#b42318}
+  #tg{background:#e7f6ee;border-color:var(--ok);color:var(--ok)}
+  .tgw{position:fixed;inset:0;background:rgba(20,28,40,.45);z-index:20;display:none;align-items:flex-end;justify-content:center}
+  .tgw.on{display:flex}
+  .tgp{background:var(--card);width:100%;max-width:640px;max-height:85vh;border-radius:14px 14px 0 0;padding:14px;display:flex;flex-direction:column;gap:8px}
+  .tgp h3{margin:0;font-size:17px}
+  .tgl{overflow:auto;display:grid;gap:6px;padding-bottom:6px}
+  .tgl button{text-align:right;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:15px;cursor:pointer}
+  .tgl button.sug{border-color:var(--ok);background:#e7f6ee}
+  .tgl button small{display:block;color:var(--mute);font-size:12px}
+  .tgx{padding:10px;border-radius:10px;border:1px solid var(--line);background:#fff;font-size:15px;cursor:pointer}
   .top{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end}
   .top button{padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:#fff;font-size:14px;cursor:pointer}
   /* items */
@@ -131,6 +141,8 @@
       <div><label for="email">מייל לשליחה</label><input type="email" id="email" dir="ltr"></div>
       <div><label for="mailUrl">כתובת שירות השליחה האוטומטית (Google Apps Script)</label><input type="text" id="mailUrl" dir="ltr" placeholder="https://script.google.com/macros/s/.../exec">
         <div class="small">בלי הכתובת הזו הכפתור הסגול שומר את הקובץ ופותח מייל לשליחה ידנית. הוראות התקנה בקובץ "שליחת מייל אוטומטית - הוראות.txt".</div></div>
+      <div><label for="tgConn">חיבור לתגמולי משימות ותיקים</label><input type="text" id="tgConn" dir="ltr" placeholder="הדבק כאן את קוד החיבור">
+        <div class="small" id="tgInfo"></div></div>
       <div>
         <button id="pickDir" type="button">בחר תיקייה לשמירת הקבצים</button>
         <div class="small" id="dirInfo"></div>
@@ -151,6 +163,16 @@
   <button id="save" type="button">שמור</button>
   <button id="send" type="button">שלח למייל</button>
   <button id="newc" type="button">לקוח חדש</button>
+  <button id="tg" type="button">שמירה בתגמולי</button>
+</div>
+
+<div class="tgw" id="tgWrap" role="dialog" aria-modal="true" aria-labelledby="tgTitle">
+  <div class="tgp">
+    <h3 id="tgTitle">שמירה בתיק בתגמולי משימות</h3>
+    <input type="search" id="tgQ" placeholder="חיפוש: שם, מספר תיק, עיר" autocomplete="off">
+    <div class="tgl" id="tgList"></div>
+    <button class="tgx" id="tgClose" type="button">ביטול</button>
+  </div>
 </div>
 
 <script>/*!
@@ -801,6 +823,70 @@ $('#addItem').onchange=e=>{const c=e.target.value;if(!c)return;if(!EXTRA.include
 document.addEventListener('input',e=>{if(e.target.closest('#items')||e.target.closest('#setBox'))return;update()});
 $('#addEl').onclick=()=>{elRow({n:'',t:3,f:''});update();const r=document.querySelectorAll('#els .en');r[r.length-1].focus()};
 $('#addRoom').onclick=()=>{roomRow();update();const r=document.querySelectorAll('#rooms .rn');r[r.length-1].focus()};
+
+/* ---------- שמירה בתיק בתגמולי משימות ותיקים ---------- */
+// החיבור (כתובת|קוד) נשמר רק במכשיר: מקישור חד-פעמי (#tg=...) או מהדבקה בהגדרות. הקוד מאפשר רק רשימת תיקים והעלאת מסמך.
+function tgParse(v){
+  v=String(v||'').trim();const m=v.match(/#tg=(.+)$/);if(m){try{v=decodeURIComponent(m[1])}catch(e){v=m[1]}}
+  const i=v.lastIndexOf('|');if(i<0)return null;
+  const url=v.slice(0,i).trim(),k=v.slice(i+1).trim();
+  return /^https:\/\/script\.google\.com\/\S+\/exec$/.test(url)&&/^\w{10,}$/.test(k)?{url,k}:null;
+}
+function tgShow(){$('#tgInfo').textContent=DB.tg?'מחובר ✓ - הכפתור הירוק שומר את הקובץ בתיק':'לא מחובר. פתח פעם אחת את קישור החיבור, או הדבק כאן את קוד החיבור.';$('#tgConn').value=''}
+(()=>{const c=location.hash.indexOf('#tg=')===0?tgParse(location.hash):null;
+  if(c){DB.tg=c;persist();history.replaceState(null,'',location.pathname+location.search);setTimeout(()=>msg('החיבור לתגמולי משימות נשמר ✓','ok'),400)}})();
+$('#tgConn').onchange=e=>{const v=e.target.value.trim();if(!v)return;const c=tgParse(v);
+  if(c){DB.tg=c;persist();tgShow();msg('החיבור לתגמולי משימות נשמר ✓','ok')}else msg('קוד החיבור לא תקין','err')};
+async function tgCall(body){
+  const r=await fetch(DB.tg.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({k:DB.tg.k},body)),redirect:'follow'});
+  let j=null;try{j=await r.json()}catch(e){}
+  if(!j)throw new Error('אין תשובה מתגמולי (קוד '+r.status+')');
+  if(!j.ok)throw new Error(j.error||'שגיאה');
+  return j;
+}
+const tgNorm=t=>String(t||'').replace(/[^א-תA-Za-z0-9]+/g,' ').trim();
+function tgScore(c,name){
+  const a=tgNorm(c.client),b=tgNorm(name);if(!a||!b)return 0;
+  if(a===b)return 3;if(a.includes(b)||b.includes(a))return 2;
+  const wa=a.split(' '),wb=b.split(' ');return wb.filter(w=>w.length>1&&wa.includes(w)).length>=Math.min(2,wb.length)?1:0;
+}
+let TG={cases:[],file:null,s:null};
+function tgRender(){
+  const q=tgNorm($('#tgQ').value),name=TG.s?TG.s.cn:'';
+  const list=TG.cases.map(c=>Object.assign({sc:tgScore(c,name)},c))
+    .filter(c=>!q||tgNorm([c.id,c.client,c.city,c.addr,c.phone].join(' ')).includes(q))
+    .sort((x,y)=>y.sc-x.sc||(+y.id||0)-(+x.id||0));
+  $('#tgList').innerHTML=list.length?list.map(c=>`<button type="button" data-id="${esc(c.id)}" class="${c.sc?'sug':''}">#${esc(c.id)} ${esc(c.client)}<small>${esc([c.addr,c.city].filter(Boolean).join(', '))}${c.sc?' · מתאים לשם הלקוח':''}</small></button>`).join(''):'<div class="empty">לא נמצא תיק</div>';
+}
+function tgClose(){$('#tgWrap').classList.remove('on');TG.file=null}
+$('#tgClose').onclick=tgClose;
+$('#tgWrap').onclick=e=>{if(e.target.id==='tgWrap')tgClose()};
+$('#tgQ').oninput=tgRender;
+$('#tg').onclick=async()=>{
+  const s0=state();if(!check(s0))return;
+  if(!DB.tg){$('#setBox').open=true;$('#tgConn').focus();msg('צריך לחבר את האפליקציה לתגמולי משימות (פעם אחת) - ראה בהגדרות','err');return}
+  const btn=$('#tg');btn.disabled=true;
+  try{
+    msg('מכין את הקובץ וטוען תיקים…');
+    const {s,file}=await makeFile();
+    DB.clients[s.cn.trim()]=Object.assign(s,{savedAt:Date.now()});DB.cur=s.cn.trim();persist();renderClients();
+    const j=await tgCall({a:'cases'});
+    TG={cases:j.cases||[],file,s};
+    $('#tgQ').value='';tgRender();$('#tgWrap').classList.add('on');msg('בחר את התיק');
+  }catch(e){console.error(e);msg('שגיאה: '+e.message,'err')}
+  finally{btn.disabled=false}
+};
+$('#tgList').onclick=async e=>{
+  const b=e.target.closest('button[data-id]');if(!b||!TG.file)return;
+  const c=TG.cases.find(x=>String(x.id)===b.dataset.id);if(!c)return;
+  const name='אומדן - '+(safeName(c.client)||safeName(TG.s.cn))+' - תיק '+c.id+'.xlsx',file=TG.file;
+  tgClose();msg('שומר בתיק #'+c.id+'…');
+  try{
+    const r=await tgCall({a:'upload',id:c.id,name,mime:file.type||'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',b64:await fileB64(file),src:'אומדן נזקים'});
+    msg('נשמר ✓ בתיק #'+c.id+' '+(r.client||c.client)+' - '+r.name+'. יגיע לתיקיית הלקוח במחשב בסנכרון הבא.','ok');
+  }catch(e){console.error(e);msg('השמירה בתגמולי נכשלה: '+e.message,'err')}
+};
+tgShow();
 
 (async()=>{
   await loadTemplateInfo();
