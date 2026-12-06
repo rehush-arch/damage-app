@@ -114,6 +114,11 @@
     <div id="impPrev"></div>
     <button type="button" class="add" id="impGo" style="display:none;background:var(--acc);color:#fff;border-style:solid">הכנס לטופס</button>
   </details>
+  <div style="display:flex;gap:8px;margin-top:10px">
+    <button type="button" id="mReset" style="flex:1;padding:9px;border-radius:8px;border:1px solid #b42318;background:#fdeceb;color:#b42318;font-size:15px;cursor:pointer">🗑 איפוס מידות</button>
+    <button type="button" id="mUndo" style="flex:1;padding:9px;border-radius:8px;border:1px solid var(--line);background:#fff;font-size:15px;cursor:pointer" disabled>↩ בטל</button>
+  </div>
+  <p class="small" style="margin:4px 0 0">איפוס מוחק את כל המידות (חדרים, חדרי רחצה, אלמנטים). שם, כתובת והערות נשארים. "בטל" מחזיר את המצב שלפני הייבוא או האיפוס האחרון.</p>
 </section>
 
 <section>
@@ -1003,8 +1008,21 @@ function impRender(){
 }
 function impPreview(){const names=impElNames();IMP=impLines($('#impTxt').value).map(l=>impParse(l,names));impRender()}
 function impSetRow(r,sel,v){const x=r.querySelector(sel);if(x&&v!==''&&v!=null)x.value=v}
+let UNDO=null;
+function snapTake(){UNDO=JSON.parse(JSON.stringify(state()));$('#mUndo').disabled=false}
+$('#mUndo').onclick=()=>{if(!UNDO)return;fill(UNDO);UNDO=null;$('#mUndo').disabled=true;msg('בוטל - המידות חזרו למצב הקודם','ok')};
+$('#mReset').onclick=()=>{
+  const b=$('#mReset');
+  if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='בטוח? לחץ שוב';setTimeout(()=>{b.dataset.sure='';b.textContent='🗑 איפוס מידות'},3000);return}
+  b.dataset.sure='';b.textContent='🗑 איפוס מידות';
+  snapTake();
+  const s=state();s.rooms=[];s.baths=[];s.els=[];
+  fill(s);
+  msg('המידות אופסו. אפשר ללחוץ "בטל" כדי להחזיר','ok');
+};
 function impApply(){
   const items=IMP.filter(i=>i.on);if(!items.length){msg('לא סומנו שורות לייבוא','err');return}
+  snapTake();
   let nr=0,nb=0,ne=0,nn=0;const notes=[];
   items.forEach(it=>{
     if(it.type==='note'){
