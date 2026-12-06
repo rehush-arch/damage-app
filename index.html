@@ -799,6 +799,20 @@ async function sendAuto(s,file){
   let j=null;try{j=await r.json()}catch(e){}
   if(!r.ok||!j||!j.ok)throw new Error(j&&j.error?j.error:'שירות השליחה לא אישר (קוד '+r.status+')');
 }
+/* שליחה למייל בלי לשמור בנייד: הקובץ נשמר בתיק בתגמולי ונכנס לתור המיילים; האקסל במחשב שולח אותו דרך אאוטלוק עם הקובץ מצורף */
+async function mailVia(s,file){
+  if(DB.tg){
+    if(CASE){await tgDeliver({id:CASE.id,client:CASE.name},s,file,'mail');return}
+    msg('טוען תיקים…');
+    const j=await tgCall({a:'cases'});
+    TG={cases:j.cases||[],file,s,mode:'mail'};
+    $('#tgTitle').textContent='לאיזה תיק שייך האומדן? הקובץ יישמר בתיק ויישלח למייל';
+    $('#tgQ').value='';tgRender();$('#tgWrap').classList.add('on');msg('בחר את התיק');
+    return;
+  }
+  const to=(DB.email||DEFAULT_EMAIL).trim();
+  msg('שולח למייל '+to+'…');await sendAuto(s,file);msg('נשלח ✓ עם הקובץ מצורף אל '+to,'ok');
+}
 $('#save').onclick=async()=>{
   const s0=state();if(!check(s0))return;
   msg('שומר…');
@@ -814,13 +828,12 @@ $('#all').onclick=async()=>{
     const {s,file,missing}=await makeFile();
     const saved=await saveLocal(s,file,missing);if(!saved){msg('');return}
     const to=(DB.email||DEFAULT_EMAIL).trim();
-    if(!(DB.mailUrl||'').trim()){
+    if(!DB.tg&&!(DB.mailUrl||'').trim()){
       const {subject,body}=mailText(s);
       location.href='mailto:'+encodeURIComponent(to)+'?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(body+'\n\n(צרף את הקובץ '+file.name+')');
-      msg(saved+' · נפתח מייל - צרף את הקובץ ושלח. לשליחה אוטומטית הגדר את שירות השליחה בהגדרות.','ok');return;
+      msg(saved+' · נפתח מייל - צרף את הקובץ ושלח. לשליחה ישירה חבר את האפליקציה לתגמולי (בהגדרות).','ok');return;
     }
-    msg(saved+' · שולח למייל '+to+'…');
-    try{await sendAuto(s,file);msg(saved+' · נשלח ✓ למייל '+to,'ok')}
+    try{await mailVia(s,file)}
     catch(e){console.error(e);msg(saved+' · השליחה נכשלה: '+e.message,'err')}
   }catch(e){console.error(e);msg('שגיאה: '+e.message,'err')}
   finally{btn.disabled=false}
@@ -834,6 +847,10 @@ $('#send').onclick=async()=>{
     DB.clients[s.cn.trim()]=Object.assign(s,{savedAt:Date.now()});DB.cur=s.cn.trim();persist();renderClients();
     const subject='אומדן נזקים - '+s.cn.trim()+(s.ca.trim()?' - '+s.ca.trim():'');
     const body='מצורף גליון אומדן נזקים ללקוח '+s.cn.trim()+(s.ca.trim()?', '+s.ca.trim():'')+'.';
+    if(DB.tg||(DB.mailUrl||'').trim()){
+      try{await mailVia(s,file);return}
+      catch(e){console.error(e);msg('השליחה נכשלה: '+e.message,'err');return}
+    }
     if(navigator.canShare&&navigator.canShare({files:[file]})){
       try{await navigator.share({files:[file],title:subject,text:body});msg('נפתח חלון שיתוף - בחר את אפליקציית המייל ושלח אל '+(DB.email||''),'ok');return}
       catch(e){if(e.name==='AbortError'){msg('השליחה בוטלה');return}}
@@ -903,6 +920,21 @@ function tgRender(){
   $('#tgList').innerHTML=list.length?list.map(c=>`<button type="button" data-id="${esc(c.id)}" class="${c.sc?'sug':''}">#${esc(c.id)} ${esc(c.client)}<small>${esc([c.addr,c.city].filter(Boolean).join(', '))}${c.sc?' · מתאים לשם הלקוח':''}</small></button>`).join(''):'<div class="empty">לא נמצא תיק</div>';
 }
 function tgClose(){$('#tgWrap').classList.remove('on');TG.file=null}
+async function tgDeliver(c,s,file,mode){
+  const name='אומדן - '+(safeName(c.client)||safeName(s.cn))+' - תיק '+c.id+'.xlsx';
+  const base={id:c.id,name,mime:file.type||'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',b64:await fileB64(file)};
+  if(mode==='mail'){
+    const {subject,body}=mailText(s);
+    msg('שולח לתיק #'+c.id+' ולתור המיילים…');
+    const r=await tgCall(Object.assign(base,{a:'mail',subject,body}));
+    msg('✓ נשמר בתיק #'+c.id+' '+(r.client||c.client||'')+' ונכנס לתור המיילים. המחשב ישלח אותו דרך אאוטלוק אל '+(r.to||'המשרד')+' עם הקובץ מצורף, תוך כמה דקות (כשהאקסל פתוח במחשב).','ok');
+    return r;
+  }
+  msg('שומר בתיק #'+c.id+'…');
+  const r=await tgCall(Object.assign(base,{a:'upload',src:'אומדן נזקים'}));
+  msg('נשמר ✓ בתיק #'+c.id+' '+(r.client||c.client||'')+' - '+r.name+'. יגיע לתיקיית הלקוח במחשב בסנכרון הבא של האקסל.','ok');
+  return r;
+}
 $('#tgClose').onclick=tgClose;
 $('#tgWrap').onclick=e=>{if(e.target.id==='tgWrap')tgClose()};
 $('#tgQ').oninput=tgRender;
@@ -914,15 +946,10 @@ $('#tg').onclick=async()=>{
     msg('מכין את הקובץ וטוען תיקים…');
     const {s,file}=await makeFile();
     DB.clients[s.cn.trim()]=Object.assign(s,{savedAt:Date.now()});DB.cur=s.cn.trim();persist();renderClients();
-    if(CASE){
-      const name='אומדן - '+(safeName(CASE.name)||safeName(s.cn))+' - תיק '+CASE.id+'.xlsx';
-      msg('שומר בתיק #'+CASE.id+'…');
-      const r=await tgCall({a:'upload',id:CASE.id,name,mime:file.type||'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',b64:await fileB64(file),src:'אומדן נזקים'});
-      msg('נשמר ✓ בתיק #'+CASE.id+' '+(r.client||CASE.name)+' - '+r.name+'. יגיע לתיקיית הלקוח במחשב בסנכרון הבא של האקסל.','ok');
-      return;
-    }
+    if(CASE){await tgDeliver({id:CASE.id,client:CASE.name},s,file,'save');return}
     const j=await tgCall({a:'cases'});
-    TG={cases:j.cases||[],file,s};
+    TG={cases:j.cases||[],file,s,mode:'save'};
+    $('#tgTitle').textContent='שמירה בתיק בתגמולי משימות';
     $('#tgQ').value='';tgRender();$('#tgWrap').classList.add('on');msg('בחר את התיק');
   }catch(e){console.error(e);msg('שגיאה: '+e.message,'err')}
   finally{btn.disabled=false}
@@ -930,12 +957,10 @@ $('#tg').onclick=async()=>{
 $('#tgList').onclick=async e=>{
   const b=e.target.closest('button[data-id]');if(!b||!TG.file)return;
   const c=TG.cases.find(x=>String(x.id)===b.dataset.id);if(!c)return;
-  const name='אומדן - '+(safeName(c.client)||safeName(TG.s.cn))+' - תיק '+c.id+'.xlsx',file=TG.file;
-  tgClose();msg('שומר בתיק #'+c.id+'…');
-  try{
-    const r=await tgCall({a:'upload',id:c.id,name,mime:file.type||'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',b64:await fileB64(file),src:'אומדן נזקים'});
-    msg('נשמר ✓ בתיק #'+c.id+' '+(r.client||c.client)+' - '+r.name+'. יגיע לתיקיית הלקוח במחשב בסנכרון הבא.','ok');
-  }catch(e){console.error(e);msg('השמירה בתגמולי נכשלה: '+e.message,'err')}
+  const file=TG.file,s=TG.s,mode=TG.mode||'save';
+  tgClose();
+  try{await tgDeliver(c,s,file,mode)}
+  catch(e){console.error(e);msg((mode==='mail'?'השליחה':'השמירה בתגמולי')+' נכשלה: '+e.message,'err')}
 };
 tgShow();
 
