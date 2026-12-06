@@ -945,6 +945,7 @@ function impLines(text){
   const out=[];
   String(text||'').replace(/\r/g,'').split(/\n|;/).forEach(line=>{
     line=line.replace(/[‎‏‪-‮ ]/g,' ').trim();if(!line)return;
+    if(out.length&&/^(?:[•·\-–*]\s*)?(אורך|רוחב|גובה|לחות|ג["׳'])\s*[:=\-]?\s*\d/.test(line)&&!/^\d/.test(out[out.length-1])){out[out.length-1]+=' '+line.replace(/^[•·\-–*]\s*/,'');return}
     const parts=line.split(/,\s*(?=[א-ת])/);
     (parts.length>1&&parts.every(p=>/\d/.test(p))?parts:[line]).forEach(p=>out.push(p.trim()));
   });
@@ -959,10 +960,14 @@ function impParse(raw,elNames){
   s=s.replace(/לחות\s*[:=\-]?\s*(\d+(?:\.\d+)?)\s*%?/,(m,v)=>{hum=v;return ' '});
   s=s.replace(/(\d+(?:\.\d+)?)\s*%/,(m,v)=>{if(hum==null)hum=v;return ' '});
   s=s.replace(/(?:גובה|ג["׳'])\s*[:=\-]?\s*(\d+(?:\.\d+)?)/,(m,v)=>{h=v;return ' '});
+  let kl=null,kw=null;
+  s=s.replace(/אורך\s*[:=\-]?\s*(\d+(?:\.\d+)?)/,(m,v)=>{kl=v;return ' '});
+  s=s.replace(/רוחב\s*[:=\-]?\s*(\d+(?:\.\d+)?)/,(m,v)=>{kw=v;return ' '});
   let i=s.search(/\d/),name=i<0?s:s.slice(0,i);
-  if(i>=0){const m=s.slice(i).match(/^(\d)\s+(?![x×X*\/])(?=.*\d.*\d)/);if(m&&/[א-ת]\s*$/.test(name)){name+=m[1];i+=m[0].length}}
+  if(i>=0){const m=s.slice(i).match(/^(\d)\s+(?=\d+(?:\.\d+)?\s*(?:[x×X*]|על)\s*\d)/);if(m&&/[א-ת]\s*$/.test(name)){name+=m[1]+' ';i+=m[0].length}}
   name=name.replace(/[:\-–=,(]+\s*$/,'').replace(/^[:\-–\s]+/,'').trim();
-  const nums=i<0?[]:(s.slice(i).match(/\d+(?:\.\d+)?/g)||[]).map(Number);
+  let nums=i<0?[]:(s.slice(i).match(/\d+(?:\.\d+)?/g)||[]).map(Number);
+  if(kl!=null&&kw!=null)nums=[+kl,+kw,...nums];else if(kl!=null)nums=[+kl,...nums];else if(kw!=null)nums=[nums.length?nums.shift():NaN,+kw,...nums];
   const it={on:true,raw:clean,name,nums,n1:nums.length?String(nums[0]):''};
   const sc=v=>v==null||isNaN(v)?'':String(Math.round((cm||v>=50?v/100:v)*100)/100);
   it.l=sc(nums[0]);it.w=sc(nums[1]);
