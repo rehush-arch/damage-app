@@ -69,6 +69,12 @@
   .it .q small{display:block;text-align:center;color:var(--mute);font-size:12px}
   .it.off .d,.it.off .q{opacity:.45}
   .it .man{color:var(--warn);font-size:12px;cursor:pointer;border:0;background:none;padding:0}
+  .it .pick{width:16px;height:16px;margin:0 0 0 4px;vertical-align:middle}
+  .selbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0 4px;font-size:13px}
+  .selbar[hidden]{display:none}
+  .selbar button{padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:#fff;font-size:13px;cursor:pointer}
+  .selbar button:disabled{opacity:.45;cursor:default}
+  .selbar #selCnt{color:var(--mute);margin-inline-end:auto}
   .empty{color:var(--mute);font-size:14px;padding:6px 0}
   details summary{cursor:pointer;font-weight:600}
   .set{display:grid;gap:10px;margin-top:10px}
@@ -157,6 +163,14 @@
 <section>
   <h2>סעיפים לכתב הכמויות</h2>
   <p class="hint">זוהו מתוך ההערות. אפשר לבטל סימון, לשנות כמות או להוסיף סעיף. הסעיפים הקבועים בתבנית (ייבוש, מכולה, ניקיון וכו') נשארים כפי שהם.</p>
+  <div id="selBar" class="selbar" hidden>
+    <button type="button" id="selAll">בחר הכל</button>
+    <span id="selCnt"></span>
+    <button type="button" class="bulk" id="selOn" disabled>כלול נבחרים</button>
+    <button type="button" class="bulk" id="selOff" disabled>הוצא נבחרים</button>
+    <button type="button" class="bulk" id="selRm" disabled>הסר נבחרים שנוספו ידנית</button>
+    <button type="button" class="bulk" id="selClr" disabled>נקה בחירה</button>
+  </div>
   <div id="items"></div>
   <select id="addItem" style="margin-top:8px"><option value="">+ הוסף סעיף מהרשימה…</option></select>
   <div class="tot" id="itemsTot"></div>
@@ -675,7 +689,21 @@ function computeItems(s){
     return Object.assign({},d,{auto:d.qty,qty:o.qty!=null&&o.qty!==''?E.num(o.qty):d.qty,manual:o.qty!=null&&o.qty!=='',on:o.on!==false});
   }).sort((a,b)=>BASE.findIndex(x=>x.code===a.code)-BASE.findIndex(x=>x.code===b.code));
 }
+/* ---------- בחירה מרובה של סעיפים (מצב תצוגה בלבד, לא נשמר) ---------- */
+let SEL=new Set(),LASTSEL=null,LASTITEMS=[];
+function syncPicks(){document.querySelectorAll('#items .it').forEach(r=>{const p=r.querySelector('.pick');if(p)p.checked=SEL.has(r.dataset.code)})}
+function selCodes(){return LASTITEMS.filter(i=>SEL.has(i.code)).map(i=>i.code)}
+function renderSelBar(){
+  const n=selCodes().length;
+  $('#selBar').hidden=!LASTITEMS.length;
+  $('#selCnt').textContent=n?`נבחרו ${n} מתוך ${LASTITEMS.length}`:(LASTITEMS.length?'סמן סעיפים עם התיבה בתחילת השורה (Shift+לחיצה לבחירת טווח)':'');
+  $('#selAll').textContent=LASTITEMS.length&&n===LASTITEMS.length?'בטל בחירת הכל':'בחר הכל';
+  document.querySelectorAll('#selBar .bulk').forEach(b=>b.disabled=!n);
+  $('#selRm').disabled=!selCodes().some(c=>EXTRA.includes(c));
+}
 function renderItems(items){
+  LASTITEMS=items;
+  SEL=new Set([...SEL].filter(c=>items.some(i=>i.code===c)));
   const box=$('#items');
   const focused=document.activeElement&&document.activeElement.closest&&document.activeElement.closest('.it');
   const fcode=focused&&focused.dataset.code;
@@ -687,7 +715,7 @@ function renderItems(items){
       const b=BASEMAP[it.code]||{desc:'(סעיף לא קיים בתבנית)',unit:'',price:0};
       const d=document.createElement('div');d.className='it'+(it.on?'':' off');d.dataset.code=it.code;
       d.innerHTML=`<input type="checkbox" ${it.on?'checked':''} aria-label="כלול">
-        <div class="d"><b>${esc(it.code)}</b> ${esc(b.desc.slice(0,110))}${b.desc.length>110?'…':''}</div>
+        <div class="d"><input type="checkbox" class="pick" ${SEL.has(it.code)?'checked':''} aria-label="בחר לפעולה קבוצתית"><b>${esc(it.code)}</b> ${esc(b.desc.slice(0,110))}${b.desc.length>110?'…':''}</div>
         <div class="q"><input type="text" inputmode="decimal" value="${esc(it.qty)}"><small>${esc(b.unit)} · ${money((it.qty||0)*b.price)}</small></div>
         <div class="why">${esc(it.why)}${it.manual?` · <button class="man" type="button">כמות ידנית (חזור לאוטומטי: ${esc(it.auto)})</button>`:''}${EXTRA.includes(it.code)?` · <button class="man rm" type="button">הסר</button>`:''}</div>`;
       d.querySelector('input[type=checkbox]').onchange=e=>{(OV[it.code]=OV[it.code]||{}).on=e.target.checked;update()};
@@ -696,9 +724,19 @@ function renderItems(items){
       qi.onblur=()=>setTimeout(update,0);
       const man=d.querySelector('.man:not(.rm)');if(man)man.onclick=()=>{delete (OV[it.code]||{}).qty;update()};
       const rm=d.querySelector('.rm');if(rm)rm.onclick=()=>{EXTRA=EXTRA.filter(c=>c!==it.code);delete OV[it.code];update()};
+      const pk=d.querySelector('.pick');
+      pk.onclick=e=>{
+        if(e.shiftKey&&LASTSEL&&LASTSEL!==it.code){
+          const codes=LASTITEMS.map(x=>x.code),a=codes.indexOf(LASTSEL),b=codes.indexOf(it.code);
+          if(a>=0&&b>=0){for(let k=Math.min(a,b);k<=Math.max(a,b);k++)SEL.add(codes[k]);syncPicks();LASTSEL=it.code;renderSelBar();return}
+        }
+        if(pk.checked)SEL.add(it.code);else SEL.delete(it.code);
+        LASTSEL=it.code;renderSelBar();
+      };
       box.append(d);
     });
   }
+  renderSelBar();
   const tot=items.filter(i=>i.on).reduce((t,i)=>t+(i.qty||0)*((BASEMAP[i.code]||{}).price||0),0);
   $('#itemsTot').textContent=items.length?`סה"כ סעיפים מסומנים (פרוק בלבד, לפני סעיפים נגדיים): ${money(tot)}`:'';
 }
@@ -872,6 +910,12 @@ $('#tplFile').onchange=async e=>{
   catch(err){msg('הקובץ לא נראה כמו גליון האומדן: '+err.message,'err')}
 };
 $('#addItem').onchange=e=>{const c=e.target.value;if(!c)return;if(!EXTRA.includes(c))EXTRA.push(c);if(OV[c])OV[c].on=true;e.target.value='';update()};
+/* פעולות קבוצתיות על הסעיפים שנבחרו */
+$('#selAll').onclick=()=>{const all=LASTITEMS.length&&LASTITEMS.every(i=>SEL.has(i.code));SEL=all?new Set():new Set(LASTITEMS.map(i=>i.code));syncPicks();renderSelBar()};
+$('#selClr').onclick=()=>{SEL=new Set();syncPicks();renderSelBar()};
+$('#selOn').onclick=()=>{selCodes().forEach(c=>(OV[c]=OV[c]||{}).on=true);update()};
+$('#selOff').onclick=()=>{selCodes().forEach(c=>(OV[c]=OV[c]||{}).on=false);update()};
+$('#selRm').onclick=()=>{const rm=selCodes().filter(c=>EXTRA.includes(c));if(!rm.length)return;EXTRA=EXTRA.filter(c=>!rm.includes(c));rm.forEach(c=>{delete OV[c];SEL.delete(c)});update()};
 document.addEventListener('input',e=>{if(e.target.closest('#items')||e.target.closest('#setBox'))return;update()});
 $('#addEl').onclick=()=>{elRow({n:'',t:3,f:''});update();const r=document.querySelectorAll('#els .en');r[r.length-1].focus()};
 $('#addRoom').onclick=()=>{roomRow();update();const r=document.querySelectorAll('#rooms .rn');r[r.length-1].focus()};
