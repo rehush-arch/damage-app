@@ -885,6 +885,11 @@ $('#all').onclick=async()=>{
     const to=(DB.email||DEFAULT_EMAIL).trim();
     if(!DB.tg&&!(DB.mailUrl||'').trim()){
       const {subject,body}=mailText(s);
+      /* בלי חיבור לתגמולי: עם שיתוף של המכשיר הקובץ מצורף באמת למייל */
+      if(navigator.canShare&&navigator.canShare({files:[file]})){
+        try{await navigator.share({files:[file],title:subject,text:body});msg(saved+' · נפתח חלון שיתוף - בחר את אפליקציית המייל ושלח אל '+to,'ok');return}
+        catch(e){if(e.name==='AbortError'){msg(saved+' · השליחה בוטלה','ok');return}}
+      }
       location.href='mailto:'+encodeURIComponent(to)+'?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(body+'\n\n(צרף את הקובץ '+file.name+')');
       msg(saved+' · נפתח מייל - צרף את הקובץ ושלח. לשליחה ישירה חבר את האפליקציה לתגמולי (בהגדרות).','ok');return;
     }
