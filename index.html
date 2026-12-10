@@ -75,6 +75,18 @@
   .selbar button{padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:#fff;font-size:13px;cursor:pointer}
   .selbar button:disabled{opacity:.45;cursor:default}
   .selbar #selCnt{color:var(--mute);margin-inline-end:auto}
+  .addbox summary{cursor:pointer;padding:8px 0;font-size:14px;color:var(--acc)}
+  .addfilter{width:100%;margin:4px 0 6px;box-sizing:border-box}
+  .addlist{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:2px 8px}
+  .addlist label{display:flex;gap:8px;align-items:flex-start;padding:6px 0;font-size:13px;border-top:1px solid var(--line)}
+  .addlist label:first-child{border-top:0}
+  .addlist input[type=checkbox]{width:18px;height:18px;margin-top:1px;flex:none}
+  .addlist label span{flex:1}
+  .addlist label small{color:var(--mute)}
+  .addlist .have{color:var(--warn);font-size:12px;font-style:normal;white-space:nowrap}
+  .addbox .cnt{color:var(--mute);font-size:13px}
+  #addSel{padding:6px 10px;border-radius:8px;border:1px solid var(--acc);background:var(--acc2);color:var(--acc);font-size:13px;cursor:pointer}
+  #addSel:disabled{opacity:.45;cursor:default}
   .empty{color:var(--mute);font-size:14px;padding:6px 0}
   details summary{cursor:pointer;font-weight:600}
   .set{display:grid;gap:10px;margin-top:10px}
@@ -172,7 +184,12 @@
     <button type="button" class="bulk" id="selClr" disabled>נקה בחירה</button>
   </div>
   <div id="items"></div>
-  <select id="addItem" style="margin-top:8px"><option value="">+ הוסף סעיף מהרשימה…</option></select>
+  <details id="addBox" class="addbox">
+    <summary>+ הוסף סעיפים מהרשימה…</summary>
+    <input type="search" id="addFilter" placeholder="סינון לפי קוד או תיאור" class="addfilter">
+    <div id="addList" class="addlist"></div>
+    <div class="selbar"><button type="button" id="addSel" disabled>הוסף נבחרים</button><span id="addCnt" class="cnt"></span></div>
+  </details>
   <div class="tot" id="itemsTot"></div>
 </section>
 
@@ -615,8 +632,7 @@ async function loadTemplateInfo(){
   const t=await idb.get('template');
   $('#tplInfo').textContent=t&&t.name?'תבנית בשימוש: '+t.name:'תבנית בשימוש: גליון אומדן נזקים 1.8 (מובנית)';
   BASE=await E.loadBase(JSZip,await templateBuf());BASEMAP={};BASE.forEach(b=>BASEMAP[b.code]=b);
-  const sel=$('#addItem');sel.length=1;
-  BASE.forEach(b=>{const o=document.createElement('option');o.value=b.code;o.textContent=b.code+' · '+b.desc.slice(0,70);sel.append(o)});
+  buildAddList();
 }
 
 /* ---------- שורות טופס ---------- */
@@ -737,6 +753,7 @@ function renderItems(items){
     });
   }
   renderSelBar();
+  syncAddList();
   const tot=items.filter(i=>i.on).reduce((t,i)=>t+(i.qty||0)*((BASEMAP[i.code]||{}).price||0),0);
   $('#itemsTot').textContent=items.length?`סה"כ סעיפים מסומנים (פרוק בלבד, לפני סעיפים נגדיים): ${money(tot)}`:'';
 }
@@ -909,14 +926,42 @@ $('#tplFile').onchange=async e=>{
   try{const buf=await f.arrayBuffer();await E.loadBase(JSZip,buf);await idb.set('template',{name:f.name,buf});await loadTemplateInfo();update();msg('התבנית הוחלפה ✓','ok')}
   catch(err){msg('הקובץ לא נראה כמו גליון האומדן: '+err.message,'err')}
 };
-$('#addItem').onchange=e=>{const c=e.target.value;if(!c)return;if(!EXTRA.includes(c))EXTRA.push(c);if(OV[c])OV[c].on=true;e.target.value='';update()};
+/* ---------- הוספת כמה סעיפים בבת אחת מהרשימה ---------- */
+function buildAddList(){
+  const list=$('#addList');list.innerHTML='';
+  BASE.forEach(b=>{
+    const l=document.createElement('label');l.dataset.code=b.code;l.dataset.s=(b.code+' '+b.desc).toLowerCase();
+    l.innerHTML=`<input type="checkbox" value="${esc(b.code)}"><span><b>${esc(b.code)}</b> ${esc(b.desc.slice(0,80))} <small>${esc(b.unit)} · ${money(b.price)}</small></span><em class="have" hidden>כבר ברשימה</em>`;
+    list.append(l);
+  });
+  list.onchange=()=>syncAddList();
+  $('#addFilter').oninput=()=>{const q=$('#addFilter').value.trim().toLowerCase();list.querySelectorAll('label').forEach(l=>l.hidden=!!q&&!l.dataset.s.includes(q))};
+  syncAddList();
+}
+function syncAddList(){
+  const have=new Set(LASTITEMS.map(i=>i.code));
+  let n=0;
+  document.querySelectorAll('#addList label').forEach(l=>{
+    const cb=l.querySelector('input'),h=have.has(l.dataset.code);
+    cb.disabled=h;if(h)cb.checked=false;
+    l.querySelector('.have').hidden=!h;l.style.opacity=h?'.5':'';
+    if(cb.checked)n++;
+  });
+  $('#addSel').disabled=!n;
+  $('#addCnt').textContent=n?`נבחרו ${n} להוספה`:'';
+}
+$('#addSel').onclick=()=>{
+  const picks=[...document.querySelectorAll('#addList input:checked:not(:disabled)')].map(x=>x.value);
+  picks.forEach(c=>{if(!EXTRA.includes(c))EXTRA.push(c);if(OV[c])OV[c].on=true});
+  update();
+};
 /* פעולות קבוצתיות על הסעיפים שנבחרו */
 $('#selAll').onclick=()=>{const all=LASTITEMS.length&&LASTITEMS.every(i=>SEL.has(i.code));SEL=all?new Set():new Set(LASTITEMS.map(i=>i.code));syncPicks();renderSelBar()};
 $('#selClr').onclick=()=>{SEL=new Set();syncPicks();renderSelBar()};
 $('#selOn').onclick=()=>{selCodes().forEach(c=>(OV[c]=OV[c]||{}).on=true);update()};
 $('#selOff').onclick=()=>{selCodes().forEach(c=>(OV[c]=OV[c]||{}).on=false);update()};
 $('#selRm').onclick=()=>{const rm=selCodes().filter(c=>EXTRA.includes(c));if(!rm.length)return;EXTRA=EXTRA.filter(c=>!rm.includes(c));rm.forEach(c=>{delete OV[c];SEL.delete(c)});update()};
-document.addEventListener('input',e=>{if(e.target.closest('#items')||e.target.closest('#setBox'))return;update()});
+document.addEventListener('input',e=>{if(e.target.closest('#items')||e.target.closest('#setBox')||e.target.closest('#addBox'))return;update()});
 $('#addEl').onclick=()=>{elRow({n:'',t:3,f:''});update();const r=document.querySelectorAll('#els .en');r[r.length-1].focus()};
 $('#addRoom').onclick=()=>{roomRow();update();const r=document.querySelectorAll('#rooms .rn');r[r.length-1].focus()};
 
